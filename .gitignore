@@ -1,0 +1,26 @@
+﻿# 编辑器/IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
+__MACOSX/
+._*
+
+# 操作系统
+Thumbs.db
+
+# 大文件（按需跟踪）
+# *.pdf
+# *.jpg
+# *.png
