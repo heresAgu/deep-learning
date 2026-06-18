@@ -24,18 +24,6 @@
 
 NLP 中 Transformer 处理''词序列''。ViT 的创新：**把图像切分成固定大小的 Patch，每个 Patch 拉平后当作一个''词''，整张图就是一个''词序列''**。
 
-`
-输入图像 (224x224x3) 
-    |
-    3代表RGB的值
-    |
-切分为 16x16 的 Patch（共 196 个）
-    |
-每个 Patch 展开为 768 维向量
-    |
-加上位置编码 -> 送入 Transformer Encoder
-`
-
 > **一句话抓住本质：ViT 把''看图''变成了''读句子''——每个 Patch 相当于一个''词''，Transformer 负责理解这些''词''之间的关系。**
 
 ---
@@ -82,23 +70,40 @@ ViT 的整体流程：
 
 ### 具体操作
 **对于第一个方法**
-Step 1: 切分 Patch -> (196, 16, 16, 3)
+>Step 1: 切分 Patch -> (196, 16, 16, 3)
 Step 2: 展平 -> (196, 768)  每个 Patch 的 16x16x3 像素拉成一维
 Step 3: 线性投影 -> (196, 768)  全连接层映射到 D 维
 Step 4: 加位置编码 -> (196, 768)
 
 
- **实际实现用第二种方法，效果一致**：用 Conv2d(in_ch=3, out_ch=D, kernel=16, stride=16) 即卷积核实现。其中，卷积核和步长都等于 Patch 尺寸，一次前向得到所有 Patch 的嵌入。
+ **实际实现用第二种方法，效果一致**：
+ >用 Conv2d(in_ch=3, out_ch=D, kernel=16, stride=16) 即卷积核实现。其中，卷积核和步长都等于 Patch 尺寸，一次前向得到所有 Patch 的嵌入。
 
 ### 4.2  Class Token 与 Position Embedding
 
 ####  Class Token
-
-借鉴 BERT 的 [CLS] Token 设计：
-- 在序列最前面**拼接**一个可学习的向量
-- 维度与 Patch Embedding 相同（D 维）
-- 最终只取 [CLS] Token 输出做分类
-- 通过 Self-Attention 自适应融合全局信息
+##### 怎么理解为什么需要class token？
+>我们打个比方：一个班级的“班长”
+想象一下，你有一张图片，你把它切成了 16 个小方块（patch）。每个小方块就像一个学生，各自只知道自己的那一点点内容。
+你想要得到一个 “全班的总印象”（整张图片的分类结果）。
+你不能直接问某个学生，因为他只知道自己那一小块。
+怎么办？你在班里放一个 班长（class token）。
+班长一开始什么都不知道（就是一个随机初始化的向量），但他可以跟所有 16 个学生聊天（通过 self-attention），听完所有人的话之后，班长就知道了全班的情况。
+最后，你只需要问班长：“咱们班属于哪个类别？” 班长就能告诉你答案。
+class token 就是这个班长——它是一个额外的、可学习的虚拟令牌，专门用来汇聚全局信息，然后拿去分类。
+##### 具体在 ViT 里是怎么做的？
+>第一步：把图片切成 patch，得到 16 个 token
+第二步：创建一个 class token（班长）
+这个 class token 也是一个向量，长度和每个 patch token 一样（比如 768 维）。它一开始是随机初始化的，没有对应任何实际像素，纯粹是个占位符。
+第三步：把 class token 拼到序列最前面，现在序列长度变成了 17。
+第四步：加上位置编码，送入 Transformer。
+第五步：经过 Transformer 的多层自注意力
+在每一层注意力中，class token 的 query 会去关注所有 16 个 patch token（以及自己），从而吸收全局信息。
+反过来，patch token 也会关注 class token，但没关系，最终我们只关心 class token 的输出。
+第六步：取出 class token 的最终表示
+我们把它单独拿出来：cls_repr = output[:, 0, :]。
+这个向量现在已经包含了整张图片的全局信息。
+第七步：用分类头（一个小 MLP）对这个向量做分类。
 
 最终序列长度：**1（Class Token）+ 196（Patch Tokens）= 197**
 *如下图*
@@ -111,11 +116,9 @@ ViT 使用**可学习的一维位置编码**（Learnable 1D Position Embedding�
   
 原论文详细解释了Position Embedding的影响
 ![vit8](image/vit8.jpg)
-**得到几个结论**
+**并且得到几个结论**
 1. 有位置编码效果高于无位置编码
-2. 一维位置编码(1-D)、二维位置编码(2-D)、相对位置编码(rel)效果基本一致 所以原论文默认使用1-D位置编码
-
-> 理解：Patch 之间的空间关系可由 Self-Attention 自己学习，位置编码只需提供基本顺序信息。
+2. 一维位置编码(1-D)、二维位置编码(2-D)、相对位置编码(rel)效果基本一致 ，一维更简单、参数更少。**所以原论文默认使用1-D位置编码**
 
 
 ---
@@ -125,13 +128,13 @@ ViT 使用**可学习的一维位置编码**（Learnable 1D Position Embedding�
 
 ## 6. vit-b/16整体模型展示
   [详细解释视频链接](https://www.bilibili.com/video/BV1Jh411Y7WQ/?spm_id_from=333.337.search-card.all.click&vd_source=68fea06af064d640fdbf7ca3bdd7ac03)
-![vit13](image/vit13.png)
+<img src="image/vit13.png" width="600" height="auto">
 ## 7. Transformer Encoder 的参数
 
 ### ViT 各规模配置
 
-**一般的vit种类**
-![vit2](image/vit2.jpg)
+**一般的vit种类** 
+<img src="image/vit2.jpg" width="600" height="auto">
 | 模型 | Patch Size | Layers | Hidden D | MLP Dim | Heads | Params |
 |------|-----------|--------|----------|---------|-------|--------|
 | **ViT-Base** | 16 | 12 | 768 | 3072 | 12 | 86M |
@@ -142,8 +145,8 @@ ViT 使用**可学习的一维位置编码**（Learnable 1D Position Embedding�
 
 
 ## 8. 关于Hybrid model cnn+vit混合模型
-视频：[详细解释视频链接](https://www.bilibili.com/video/BV1Jh411Y7WQ/?spm_id_from=333.337.search-card.all.click&vd_source=68fea06af064d640fdbf7ca3bdd7ac03)
-![vit15](image/vit15.png)
+视频：[详细解释视频链接]
+<img src="image/vit15.png" width="400" height="auto">
 
 ## 9. 训练特点
 
